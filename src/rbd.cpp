@@ -35,6 +35,7 @@ struct GroupSnap {
   std::vector<Image> images;
 };
 
+struct TrashImage { std::string id, name; int source{}; time_t deleted{}; time_t deferred_until{}; };
 struct TrashSnap { int type{}; std::string name; };
 
 std::string text(const char* value) { return value ? value : ""; }
@@ -115,6 +116,8 @@ void RbdPoolWrap::Init(Napi::Env env, Napi::Object exports) {
       InstanceMethod("trashMove", &RbdPoolWrap::TrashMove),
       InstanceMethod("trashRestore", &RbdPoolWrap::TrashRestore),
       InstanceMethod("trashRemove", &RbdPoolWrap::TrashRemove),
+      InstanceMethod("trashList", &RbdPoolWrap::TrashList),
+      InstanceMethod("groupList", &RbdPoolWrap::GroupList),
       InstanceMethod("namespaceList", &RbdPoolWrap::NamespaceList),
       InstanceMethod("namespaceCreate", &RbdPoolWrap::NamespaceCreate),
       InstanceMethod("namespaceRemove", &RbdPoolWrap::NamespaceRemove),
@@ -189,6 +192,55 @@ Napi::Value RbdPoolWrap::CloneById(const Napi::CallbackInfo& info) {
     std::shared_ptr<void> cleanup(opts, [](void* value) { rbd_image_options_destroy(value); });
     if (rc < 0) return rc;
     return io->use([&](rados_ioctx_t h) { return rbd.rbd_clone4(h, parent.c_str(), snap_id, h, child.c_str(), opts); });
+  });
+}
+
+Napi::Value RbdPoolWrap::TrashList(const Napi::CallbackInfo& info) {
+  auto io = io_; auto busy = in_flight(io_);
+  return async_value<std::vector<TrashImage>>(info.Env(), "rbd_trash_list", pool_, [busy, io](std::vector<TrashImage>& out) {
+    return io->use([&](rados_ioctx_t h) {
+      std::vector<rbd_trash_image_info_t> images;
+      size_t count = 0;
+      int rc;
+      // an image can be moved to the trash between two calls
+      while ((rc = rbd_trash_list(h, images.data(), &count)) == -ERANGE) images.resize(count);
+      if (rc < 0) return rc;
+      std::shared_ptr<void> cleanup(images.data(), [&](void*) { rbd_trash_list_cleanup(images.data(), count); });
+      for (size_t i = 0; i < count; ++i)
+        out.push_back({text(images[i].id), text(images[i].name), images[i].source, images[i].deletion_time, images[i].deferment_end_time});
+      return 0;
+    });
+  }, [](Napi::Env env, std::vector<TrashImage>& images) {
+    auto out = Napi::Array::New(env, images.size());
+    for (size_t i = 0; i < images.size(); ++i) {
+      auto image = Napi::Object::New(env);
+      image.Set("id", images[i].id);
+      image.Set("name", images[i].name);
+      image.Set("source", images[i].source);
+      image.Set("deletedAt", Napi::Date::New(env, static_cast<double>(images[i].deleted) * 1000));
+      image.Set("deferredUntil", Napi::Date::New(env, static_cast<double>(images[i].deferred_until) * 1000));
+      out.Set(i, image);
+    }
+    return out;
+  });
+}
+
+Napi::Value RbdPoolWrap::GroupList(const Napi::CallbackInfo& info) {
+  auto io = io_; auto busy = in_flight(io_);
+  return async_value<std::vector<std::string>>(info.Env(), "rbd_group_list", pool_, [busy, io](std::vector<std::string>& out) {
+    return io->use([&](rados_ioctx_t h) {
+      // the buffer may not be null, even without groups. The length of the names is the return value
+      size_t size = 1024;
+      std::vector<char> names(size);
+      int rc;
+      while ((rc = rbd_group_list(h, names.data(), &size)) == -ERANGE) names.resize(size);
+      if (rc >= 0) out = nul_strings(names.data(), static_cast<size_t>(rc));
+      return rc;
+    });
+  }, [](Napi::Env env, std::vector<std::string>& names) {
+    auto out = Napi::Array::New(env, names.size());
+    for (size_t i = 0; i < names.size(); ++i) out.Set(i, names[i]);
+    return out;
   });
 }
 

@@ -160,6 +160,15 @@ await cluster.deletePool("old-pool", {confirm: "old-pool"});
 await rbd.remove("old-image", {confirm: "old-image"});
 ```
 
+An image can be moved to the trash instead, and restored or removed later by its id:
+
+```ts
+await rbd.moveToTrash("old-image", 7n * 24n * 3600n); // keep it for at least a week
+
+const image = (await rbd.trash()).find(entry => entry.name === "old-image");
+if (image) await rbd.restoreFromTrash(image.id, image.name);
+```
+
 ## Development
 
 Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The quickest way to build and run every test,

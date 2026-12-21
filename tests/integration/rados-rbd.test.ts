@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {once} from "node:events";
 import {after, before, test} from "node:test";
-import {capabilities, CephError, Cluster, RbdFeature, RbdMirrorMode, RbdSnapshotNamespaceType} from "../../src-ts";
+import {capabilities, CephError, Cluster, RbdFeature, RbdMirrorMode, RbdSnapshotNamespaceType, RbdTrashSource} from "../../src-ts";
 
 const enabled = process.env.CEPH_INTEGRATION === "1";
 const pool = process.env.CEPH_TEST_POOL ?? `node-librados-${process.pid}`;
@@ -186,6 +186,56 @@ test("synchronous calls on closed handles throw instead of aborting the process"
   assert.throws(() => closed.config("mon_host"), closedError);
   assert.throws(() => closed.instanceId, closedError);
   assert.throws(() => closed.ioContext(pool), closedError);
+});
+
+test("lists the images in the trash, which can be restored and removed by id", {skip: !enabled}, async () => {
+  await using io = cluster.ioContext(pool);
+  io.setNamespace("trash-listing");
+  const rbd = io.rbd();
+  await using parent = cluster.ioContext(pool);
+  await parent.rbd().createNamespace("trash-listing");
+  assert.deepEqual(await rbd.trash(), []);
+  const names = ["trash-a", "trash-b"];
+  const before = Math.floor(Date.now() / 1000) * 1000;
+  for (const name of names) {
+    await rbd.create(name, 8n * 1024n * 1024n, {features: RbdFeature.Layering});
+    await rbd.moveToTrash(name, 3600n);
+  }
+  const trash = await rbd.trash();
+  assert.deepEqual(trash.map(image => image.name).sort(), names);
+  assert.deepEqual(await rbd.list(), []);
+  for (const image of trash) {
+    assert.equal(image.source, RbdTrashSource.User);
+    assert.ok(image.deletedAt.getTime() >= before && image.deletedAt.getTime() <= Date.now());
+    assert.equal(image.deferredUntil.getTime() - image.deletedAt.getTime(), 3600_000);
+  }
+
+  const [a, b] = names.map(name => trash.find(image => image.name === name)!);
+  await rbd.restoreFromTrash(a!.id, "trash-restored");
+  assert.deepEqual((await rbd.list()).map(image => image.name), ["trash-restored"]);
+  await assert.rejects(rbd.removeFromTrash(b!.id, {confirm: b!.id}), (error: unknown) => error instanceof CephError && error.errno === 1);
+  await rbd.removeFromTrash(b!.id, {confirm: b!.id, force: true});
+  assert.deepEqual(await rbd.trash(), []);
+  await rbd.remove("trash-restored", {confirm: "trash-restored"});
+  await parent.rbd().removeNamespace("trash-listing", {confirm: "trash-listing"});
+});
+
+test("lists groups, also when their names do not fit the first buffer", {skip: !enabled}, async () => {
+  await using parent = cluster.ioContext(pool);
+  await parent.rbd().createNamespace("group-listing");
+  {
+    await using io = cluster.ioContext(pool);
+    const rbd = io.setNamespace("group-listing").rbd();
+    assert.deepEqual(await rbd.groups(), []);
+    const names = Array.from({length: 20}, (_, i) => `${"g".repeat(80)}-${String(i).padStart(2, "0")}`);
+    await rbd.createGroup(names[0]!);
+    assert.deepEqual(await rbd.groups(), [names[0]]);
+    for (const name of names.slice(1)) await rbd.createGroup(name);
+    assert.deepEqual((await rbd.groups()).sort(), names);
+    for (const name of names) await rbd.removeGroup(name, {confirm: name});
+    assert.deepEqual(await rbd.groups(), []);
+  }
+  await parent.rbd().removeNamespace("group-listing", {confirm: "group-listing"});
 });
 
 /** CRC-32C as librbd takes it: starting from -1 and not inverted at the end */

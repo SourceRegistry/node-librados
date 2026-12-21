@@ -31,6 +31,7 @@
     "rbd_snap_trash_namespace_cleanup", "rbd_group_get_id", "rbd_group_snap_list2",
     "rbd_group_snap_list2_cleanup", "rbd_group_snap_get_info", "rbd_group_snap_get_info_cleanup",
     "rbd_mirror_remote_namespace_get", "rbd_mirror_remote_namespace_set", "rbd_aio_write_with_crc32c",
-    "rbd_aio_create_completion", "rbd_aio_wait_for_complete", "rbd_aio_get_return_value", "rbd_aio_release"
+    "rbd_aio_create_completion", "rbd_aio_wait_for_complete", "rbd_aio_get_return_value", "rbd_aio_release",
+    "rbd_trash_list", "rbd_trash_list_cleanup", "rbd_group_list"
   ]
 }
