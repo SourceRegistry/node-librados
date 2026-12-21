@@ -1,3 +1,10 @@
+# [1.4.0](https://github.com/SourceRegistry/node-librados/compare/v1.3.0...v1.4.0) (2026-12-21)
+
+
+### Features
+
+* **rbd:** list trashed images and groups ([#17](https://github.com/SourceRegistry/node-librados/issues/17)) ([1e9256a](https://github.com/SourceRegistry/node-librados/commit/1e9256a89bb4c144af5d63f0a2563f2c60ddfe26))
+
 # [1.3.0](https://github.com/SourceRegistry/node-librados/compare/v1.2.3...v1.3.0) (2026-12-21)
 
 
