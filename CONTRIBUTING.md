@@ -35,6 +35,7 @@ npm test        # unit and integration tests
 ```sh
 npm run test:docker                        # Ceph Squid
 CEPH_RELEASE=tentacle npm run test:docker  # Ceph Tentacle
+CEPH_RELEASE=umbrella npm run test:docker  # Ceph Umbrella
 ```
 
 This builds the devcontainer image, starts the test cluster inside it, and runs the native build, type check,
@@ -44,7 +45,7 @@ your working tree is not touched.
 ### 3. Your own Linux machine
 
 Install Node 22 or 24, a C++17 compiler, `python3`, `make` and `librados-dev`/`librbd-dev` from
-[download.ceph.com](https://docs.ceph.com/en/latest/install/get-packages/) (Squid or Tentacle). Then:
+[download.ceph.com](https://docs.ceph.com/en/latest/install/get-packages/) (Squid, Tentacle or Umbrella). Then:
 
 ```sh
 npm ci
@@ -91,6 +92,11 @@ These rules come from real bugs; reviews check for them.
   promise settles, so capturing an N-API reference there is safe (see `BufferView`). Anything used on the thread
   pool must be owned by the lambda, never borrowed from the `CallbackInfo`.
 - **Keep the coverage manifest exact.** Every new `rados_*`/`rbd_*` call goes into `coverage/api.json`.
+- **Look up functions that are newer than Pacific 16 at run time.** The published addon is built against Squid and
+  also has to load on other releases, so such functions go into `src/optional.h` with an entry in `capabilities`,
+  and the TypeScript method throws a `CephNotSupportedError` when they are missing.
+- **Document the Ceph release.** Every method names the C functions it calls and the first Ceph release that has
+  them, e.g. ``@since Ceph 14.2.0 (Nautilus): `rbd_list2` ``.
 - **Build without warnings.** CI compiles with `-Wall -Wextra -Wpedantic` and also with the newest GCC, which
   rejects missing standard library includes.
 
@@ -126,8 +132,8 @@ Common scopes are `rados`, `rbd`, `native`, `build`, `ci` and `deps`.
 
 | Job | What it checks |
 |---|---|
-| `build` | Native build, type check and unit tests on Node 22 and 24, Ceph Squid and Tentacle, x64 and arm64 |
-| `integration` | The integration suite against the micro cluster, on Squid and Tentacle |
+| `build` | Native build, type check and unit tests on Node 22 and 24, Ceph Squid, Tentacle and Umbrella, x64 and arm64 |
+| `integration` | The integration suite against the micro cluster, on Squid, Tentacle and Umbrella |
 | `newest-compiler` | Every source file compiles with GCC 15 |
 | `PR title` | The title follows Conventional Commits |
 | `Ceph integration` | Nightly, the integration suite against a MicroCeph cluster |

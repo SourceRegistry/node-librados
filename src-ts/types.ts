@@ -24,6 +24,18 @@ export interface Capabilities {
   rbdMirroring: boolean;
   rbdUpdateWatch: boolean;
   rbdQuiesceWatch: boolean;
+  /** RbdPool.cloneById(). @since Ceph 19.2.0 (Squid) */
+  rbdCloneById: boolean;
+  /** RbdImage.snapshotTrashInfo(). @since Ceph 19.2.0 (Squid) */
+  rbdSnapshotTrashInfo: boolean;
+  /** RbdPool.groupId(). @since Ceph 20.2.0 (Tentacle) */
+  rbdGroupId: boolean;
+  /** RbdPool.groupSnapshots() and groupSnapshot(). @since Ceph 20.2.0 (Tentacle) */
+  rbdGroupSnapshotInfo: boolean;
+  /** RbdPool.mirrorRemoteNamespace() and setMirrorRemoteNamespace(). @since Ceph 20.2.0 (Tentacle) */
+  rbdMirrorRemoteNamespace: boolean;
+  /** RbdImage.writeWithCrc32c(). @since Ceph 20.2.2 (Tentacle) */
+  rbdWriteCrc32c: boolean;
 }
 
 export interface ClusterOptions {
@@ -90,6 +102,17 @@ export interface CommandResult {
 export interface ImageSpec { id: string; name: string }
 export interface ImageStat { size: bigint; objectSize: bigint; objects: bigint; order: number }
 export interface SnapshotInfo { id: bigint; size: bigint; name: string }
+export interface SnapshotTrashInfo { originalType: RbdSnapshotNamespaceType; originalName: string }
+export interface GroupSnapshotInfo {
+  id: string;
+  name: string;
+  /** Name of the snapshot that the group snapshot made of every image */
+  imageSnapshotName: string;
+  /** `false` while the snapshot is being created, or when that failed halfway */
+  complete: boolean;
+  namespaceType: RbdGroupSnapshotNamespaceType;
+  images: {name: string; poolId: bigint; snapshotId: bigint}[];
+}
 export interface RbdPoolStats {
   images: bigint;
   imageProvisionedBytes: bigint;
@@ -114,8 +137,21 @@ export interface ObjectNotification {
   ack(payload?: Buffer): Promise<void>;
 }
 
-export enum RbdLockMode { Exclusive = 0, Shared = 1 }
-export enum RbdMirrorMode { Disabled = 0, Image = 1, Pool = 2 }
+export enum RbdLockMode {
+  Exclusive = 0,
+  Shared = 1,
+  /** Exclusive, but clients that ask for the lock wait until it is released instead of failing. @since Ceph 20.2.1 (Tentacle), and 19.2.4 (Squid) */
+  ExclusiveTransient = 2,
+}
+export enum RbdMirrorMode {
+  Disabled = 0,
+  Image = 1,
+  Pool = 2,
+  /** Initialized but not enabled, in the default namespace only. @since Ceph 20.2.0 (Tentacle) */
+  InitOnly = 3,
+}
+export enum RbdSnapshotNamespaceType { User = 0, Group = 1, Trash = 2, Mirror = 3 }
+export enum RbdGroupSnapshotNamespaceType { User = 0 }
 export enum RbdMirrorImageMode { Journal = 0, Snapshot = 1 }
 export enum RbdEncryptionFormat { Luks1 = 0, Luks2 = 1 }
 export enum RbdEncryptionAlgorithm { Aes128 = 0, Aes256 = 1 }

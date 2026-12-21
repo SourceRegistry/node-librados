@@ -108,6 +108,12 @@ static Napi::Object Capabilities(const Napi::CallbackInfo& info) {
       {"rbdMirroring", "rbd_mirror_mode_set"},
       {"rbdUpdateWatch", "rbd_update_watch"},
       {"rbdQuiesceWatch", "rbd_quiesce_watch"},
+      {"rbdCloneById", "rbd_clone4"},
+      {"rbdSnapshotTrashInfo", "rbd_snap_get_trash_namespace2"},
+      {"rbdGroupId", "rbd_group_get_id"},
+      {"rbdGroupSnapshotInfo", "rbd_group_snap_get_info"},
+      {"rbdMirrorRemoteNamespace", "rbd_mirror_remote_namespace_set"},
+      {"rbdWriteCrc32c", "rbd_aio_write_with_crc32c"},
   };
   auto result = Napi::Object::New(info.Env());
   for (const auto& [name, symbol] : symbols)

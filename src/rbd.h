@@ -27,6 +27,12 @@ class RbdPoolWrap : public Napi::ObjectWrap<RbdPoolWrap> {
   Napi::Value NamespaceCreate(const Napi::CallbackInfo& info);
   Napi::Value NamespaceRemove(const Napi::CallbackInfo& info);
   Napi::Value PoolStats(const Napi::CallbackInfo& info);
+  Napi::Value CloneById(const Napi::CallbackInfo& info);
+  Napi::Value GroupId(const Napi::CallbackInfo& info);
+  Napi::Value GroupSnapshots(const Napi::CallbackInfo& info);
+  Napi::Value GroupSnapshot(const Napi::CallbackInfo& info);
+  Napi::Value MirrorRemoteNamespaceGet(const Napi::CallbackInfo& info);
+  Napi::Value MirrorRemoteNamespaceSet(const Napi::CallbackInfo& info);
   Napi::Value Advanced(const Napi::CallbackInfo& info);
 
   std::shared_ptr<IoState> io_;
@@ -72,6 +78,8 @@ class RbdImageWrap : public Napi::ObjectWrap<RbdImageWrap> {
   Napi::Value LockBreak(const Napi::CallbackInfo& info);
   Napi::Value LockOwner(const Napi::CallbackInfo& info);
   Napi::Value WatchUpdates(const Napi::CallbackInfo& info);
+  Napi::Value SnapTrashInfo(const Napi::CallbackInfo& info);
+  Napi::Value WriteWithCrc32c(const Napi::CallbackInfo& info);
   Napi::Value Advanced(const Napi::CallbackInfo& info);
 
   std::shared_ptr<ImageState> image_;

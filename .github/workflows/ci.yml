@@ -10,7 +10,7 @@ jobs:
     strategy:
       matrix:
         node: [22, 24]
-        ceph: [squid, tentacle]
+        ceph: [squid, tentacle, umbrella]
         arch: [x64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-22.04' }}
     container:
@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ceph: [squid, tentacle]
+        ceph: [squid, tentacle, umbrella]
     runs-on: ubuntu-22.04
     container:
       image: ubuntu:22.04

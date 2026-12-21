@@ -19,7 +19,7 @@ test("a Ceph client library the loader cannot find is named", () => {
   for (const library of ["librados.so.2", "librbd.so.1"]) {
     const cause = fail("ERR_DLOPEN_FAILED", `${library}: cannot open shared object file: No such file or directory`);
     const error = addonLoadError(cause, addonPath, true) as Error;
-    assert.equal(error.message, `Unable to load the Ceph client library ${library}. Install librados2 and librbd1 from Ceph Squid or Tentacle.`);
+    assert.equal(error.message, `Unable to load the Ceph client library ${library}. Install librados2 and librbd1 from Ceph Squid, Tentacle or Umbrella.`);
     assert.equal(error.cause, cause);
   }
 });

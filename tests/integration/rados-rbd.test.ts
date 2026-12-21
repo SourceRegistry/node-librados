@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {once} from "node:events";
 import {after, before, test} from "node:test";
-import {CephError, Cluster, RbdFeature} from "../../src-ts";
+import {capabilities, CephError, Cluster, RbdFeature, RbdMirrorMode, RbdSnapshotNamespaceType} from "../../src-ts";
 
 const enabled = process.env.CEPH_INTEGRATION === "1";
 const pool = process.env.CEPH_TEST_POOL ?? `node-librados-${process.pid}`;
@@ -186,4 +186,111 @@ test("synchronous calls on closed handles throw instead of aborting the process"
   assert.throws(() => closed.config("mon_host"), closedError);
   assert.throws(() => closed.instanceId, closedError);
   assert.throws(() => closed.ioContext(pool), closedError);
+});
+
+/** CRC-32C as librbd takes it: starting from -1 and not inverted at the end */
+function crc32c(data: Buffer): number {
+  let crc = 0xffffffff;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? (crc >>> 1) ^ 0x82f63b78 : crc >>> 1;
+  }
+  return crc >>> 0;
+}
+
+test("clones a snapshot by id, and tells what it was once it is in the trash", {skip: !enabled || !capabilities.rbdCloneById}, async () => {
+  await using io = cluster.ioContext(pool);
+  const rbd = io.rbd();
+  await rbd.create("clone-parent", 8n * 1024n * 1024n, {features: RbdFeature.Layering});
+  {
+    await using parent = await rbd.open("clone-parent");
+    await parent.write(0n, Buffer.from("parent"));
+    await parent.createSnapshot("base");
+    const id = (await parent.snapshots())[0]!.id;
+    await rbd.cloneById("clone-parent", id, "clone-child", {features: RbdFeature.Layering, order: 23, cloneFormat: 2});
+    await using child = await rbd.open("clone-child");
+    assert.equal((await child.read(0n, 6n)).toString(), "parent");
+    assert.equal((await child.stat()).order, 23);
+    await assert.rejects(rbd.cloneById("clone-parent", id + 1000n, "clone-missing", {cloneFormat: 2}), (error: unknown) => error instanceof CephError && error.errno === 2);
+
+    // a snapshot that still has clones moves to the trash
+    await parent.removeSnapshot("base", {confirm: "base"});
+    assert.deepEqual(await parent.snapshotTrashInfo(id), {originalType: RbdSnapshotNamespaceType.User, originalName: "base"});
+    await child.flatten();
+  }
+  await rbd.remove("clone-child", {confirm: "clone-child"});
+  await rbd.remove("clone-parent", {confirm: "clone-parent"});
+});
+
+test("group snapshots list the snapshot of every image, which can be cloned", {skip: !enabled || !capabilities.rbdGroupSnapshotInfo}, async () => {
+  await using io = cluster.ioContext(pool);
+  const rbd = io.rbd();
+  const names = ["group-a", "group-b"];
+  await rbd.createGroup("group");
+  assert.match(await rbd.groupId("group"), /^[0-9a-f]+$/);
+  assert.deepEqual(await rbd.groupSnapshots("group"), []);
+  for (const name of names) {
+    await rbd.create(name, 8n * 1024n * 1024n, {features: RbdFeature.Layering | RbdFeature.ExclusiveLock});
+    await using image = await rbd.open(name);
+    await image.write(0n, Buffer.from(name));
+    await rbd.addImageToGroup("group", name);
+  }
+  await rbd.createGroupSnapshot("group", "one");
+  await rbd.createGroupSnapshot("group", "two");
+  const snapshots = await rbd.groupSnapshots("group");
+  assert.deepEqual(snapshots.map(snapshot => snapshot.name).sort(), ["one", "two"]);
+
+  const one = await rbd.groupSnapshot("group", "one");
+  assert.deepEqual(one, snapshots.find(snapshot => snapshot.name === "one"));
+  assert.equal(one.complete, true);
+  assert.ok(one.id && one.imageSnapshotName);
+  assert.deepEqual(one.images.map(image => image.name).sort(), names);
+  for (const image of one.images) assert.equal(image.poolId, io.poolId);
+  await assert.rejects(rbd.groupSnapshot("group", "missing"), (error: unknown) => error instanceof CephError && error.errno === 2);
+
+  const source = one.images.find(image => image.name === "group-a")!;
+  await rbd.cloneById("group-a", source.snapshotId, "group-clone", {cloneFormat: 2});
+  {
+    await using clone = await rbd.open("group-clone");
+    assert.equal((await clone.read(0n, 7n)).toString(), "group-a");
+  }
+  await rbd.remove("group-clone", {confirm: "group-clone"});
+  for (const name of ["one", "two"]) await rbd.removeGroupSnapshot("group", name, {confirm: `group@${name}`});
+  await rbd.removeGroup("group", {confirm: "group"});
+  for (const name of names) await rbd.remove(name, {confirm: name});
+});
+
+test("the remote mirror namespace can be set while mirroring is not enabled", {skip: !enabled || !capabilities.rbdMirrorRemoteNamespace}, async () => {
+  await using io = cluster.ioContext(pool);
+  const rbd = io.rbd();
+  await rbd.setMirrorMode(RbdMirrorMode.InitOnly);
+  assert.equal(await rbd.mirrorMode(), BigInt(RbdMirrorMode.InitOnly));
+  await rbd.createNamespace("mirrored");
+  {
+    await using namespaced = cluster.ioContext(pool);
+    const local = namespaced.setNamespace("mirrored").rbd();
+    await local.setMirrorRemoteNamespace("remote");
+    assert.equal(await local.mirrorRemoteNamespace(), "remote");
+    await local.setMirrorMode(RbdMirrorMode.Image);
+    await assert.rejects(local.setMirrorRemoteNamespace("other"), (error: unknown) => error instanceof CephError && error.errno === 22);
+    await local.setMirrorMode(RbdMirrorMode.Disabled);
+  }
+  await rbd.removeNamespace("mirrored", {confirm: "mirrored"});
+  await rbd.setMirrorMode(RbdMirrorMode.Disabled);
+});
+
+test("writes data with a precomputed CRC-32C", {skip: !enabled || !capabilities.rbdWriteCrc32c}, async () => {
+  assert.equal(crc32c(Buffer.from("123456789")), (0xe3069283 ^ 0xffffffff) >>> 0);
+  await using io = cluster.ioContext(pool);
+  const rbd = io.rbd();
+  await rbd.create("crc", 8n * 1024n * 1024n, {features: RbdFeature.Layering});
+  {
+    await using image = await rbd.open("crc");
+    const data = Buffer.alloc(8192, "crc32c");
+    await image.writeWithCrc32c(4096n, data, crc32c(data));
+    assert.deepEqual(await image.read(4096n, 8192n), data);
+    await assert.rejects(image.writeWithCrc32c(0n, data, 2 ** 32), RangeError);
+    await assert.rejects(image.writeWithCrc32c(8n * 1024n * 1024n, data, crc32c(data)), CephError);
+  }
+  await rbd.remove("crc", {confirm: "crc"});
 });

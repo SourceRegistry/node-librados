@@ -15,7 +15,7 @@ export function addonLoadError(cause: unknown, addonPath: string, inPackage: boo
   // the dynamic loader names the shared library it could not load, e.g. "librados.so.2: cannot open shared object file"
   const library = error?.code === "ERR_DLOPEN_FAILED" ? /\b(?:librados|librbd)\.so(?:\.\d+)*/.exec(message)?.[0] : undefined;
   if (library) {
-    return new Error(`Unable to load the Ceph client library ${library}. Install librados2 and librbd1 from Ceph Squid or Tentacle.`, {cause});
+    return new Error(`Unable to load the Ceph client library ${library}. Install librados2 and librbd1 from Ceph Squid, Tentacle or Umbrella.`, {cause});
   }
 
   return cause;
