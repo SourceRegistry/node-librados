@@ -1,3 +1,10 @@
+# [1.3.0](https://github.com/SourceRegistry/node-librados/compare/v1.2.3...v1.3.0) (2026-12-21)
+
+
+### Features
+
+* **rbd:** support Ceph Umbrella and bind the newest librbd functions ([#16](https://github.com/SourceRegistry/node-librados/issues/16)) ([5dde7f8](https://github.com/SourceRegistry/node-librados/commit/5dde7f839d1c2189f4add7e2bf2386d66c9feed3))
+
 ## [1.2.3](https://github.com/SourceRegistry/node-librados/compare/v1.2.2...v1.2.3) (2026-11-21)
 
 
