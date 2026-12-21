@@ -1,0 +1,35 @@
+# Pull request titles must follow Conventional Commits (see workflows/pr-title.yml), hence the commit-message
+# prefixes: "chore(deps-dev): bump ..." and "ci(deps): bump ...". Neither triggers a release.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      # one pull request for everything within range; majors come one by one
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # the types follow the newest Node.js major in "engines"
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # semantic-release 26 and its plugins need Node.js 26, the release job runs on 24
+      - dependency-name: semantic-release
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@semantic-release/*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions:
+        patterns: ["*"]

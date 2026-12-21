@@ -16,7 +16,7 @@ jobs:
     container:
       image: ubuntu:22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Node and Ceph client headers
         run: |
           apt-get update && apt-get install -y ca-certificates curl gnupg g++ make python3
@@ -29,7 +29,7 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run coverage:api
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.node == 24
         with:
           name: addon-${{ matrix.ceph }}-${{ matrix.arch }}
@@ -48,7 +48,7 @@ jobs:
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Node, Ceph client libraries, monitor and OSD
         run: |
           apt-get update && apt-get install -y ca-certificates curl gnupg g++ make python3 uuid-runtime
@@ -74,7 +74,7 @@ jobs:
     container:
       image: gcc:15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Ceph client headers and Node-API headers
         run: apt-get update && apt-get install -y librados-dev librbd-dev libnode-dev npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
@@ -96,24 +96,24 @@ jobs:
       pull-requests: write
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
       - run: npm run build:ts
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: addon-squid-x64
           path: bin/x86_64-linux-gnu
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: addon-squid-arm64
           path: bin/aarch64-linux-gnu
       - run: npm pack
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: npm-package
           path: node-librados-*.tgz
