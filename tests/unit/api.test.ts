@@ -1,12 +1,38 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {capabilities, CephConfirmationError, CephError, Cluster, RbdFeature, RbdPool, versions} from "../../src-ts";
+import {capabilities, CephConfirmationError, CephError, CephNotSupportedError, Cluster, RbdFeature, RbdImage, RbdPool, versions} from "../../src-ts";
 
 test("reports native ABI versions and capabilities", () => {
   assert.equal(versions.napi, 9);
   assert.equal(typeof versions.rados.major, "number");
   assert.equal(typeof versions.rbd.string, "string");
   assert.equal(typeof capabilities.radosWatch, "boolean");
+});
+
+test("newer librbd functions are found when the installed client has them, and refused when it does not", async () => {
+  // librbd 1.19 is Squid, 1.20 Tentacle, 1.21 Umbrella
+  const {minor} = versions.rbd;
+  assert.equal(capabilities.rbdCloneById, minor >= 19);
+  assert.equal(capabilities.rbdSnapshotTrashInfo, minor >= 19);
+  assert.equal(capabilities.rbdGroupId, minor >= 20);
+  assert.equal(capabilities.rbdGroupSnapshotInfo, minor >= 20);
+  assert.equal(capabilities.rbdMirrorRemoteNamespace, minor >= 20);
+
+  const called = async () => "called";
+  const pool = new RbdPool({cloneById: called, groupId: called, groupSnapshots: called, groupSnapshot: called, mirrorRemoteNamespaceGet: called, mirrorRemoteNamespaceSet: called} as never);
+  const image = new RbdImage({snapTrashInfo: called, writeWithCrc32c: called} as never, "image");
+  for (const [capability, call] of [
+    ["rbdCloneById", () => pool.cloneById("a", 1n, "b")],
+    ["rbdSnapshotTrashInfo", () => image.snapshotTrashInfo(1n)],
+    ["rbdGroupId", () => pool.groupId("g")],
+    ["rbdGroupSnapshotInfo", () => pool.groupSnapshots("g")],
+    ["rbdGroupSnapshotInfo", () => pool.groupSnapshot("g", "s")],
+    ["rbdMirrorRemoteNamespace", () => pool.mirrorRemoteNamespace()],
+    ["rbdMirrorRemoteNamespace", () => pool.setMirrorRemoteNamespace("n")],
+    ["rbdWriteCrc32c", () => image.writeWithCrc32c(0n, Buffer.from("x"), 0)],
+  ] as const) {
+    if (capabilities[capability]) await call(); else await assert.rejects(call(), CephNotSupportedError);
+  }
 });
 
 test("exports bigint feature masks", () => {

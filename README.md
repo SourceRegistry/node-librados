@@ -12,7 +12,7 @@ Native Node.js bindings for Ceph's RADOS object store and RBD block-image APIs. 
 
 - Linux x86-64 or ARM64
 - Node.js 22 or 24
-- Ceph Squid 19 or Tentacle 20 client libraries (`librados2` and `librbd1`)
+- Ceph Squid 19, Tentacle 20 or Umbrella 21 client libraries (`librados2` and `librbd1`)
 
 The npm package ships an N-API addon, not private copies of Ceph. On Debian or Ubuntu hosts, install the Ceph client libraries from the repository matching the cluster release.
 
@@ -80,6 +80,32 @@ const health = await cluster.unsafeCommand(
   {prefix: "health", format: "json"},
 );
 ```
+
+## Ceph releases
+
+The `@since` tag on each method names the librados or librbd functions it calls and the first Ceph release that has them. One build of the addon works with every supported release: functions that are missing from the installed client are detected when it loads, and calling them throws a `CephNotSupportedError`. Check `capabilities` first to avoid that:
+
+| Method | Capability | Ceph client |
+|---|---|---|
+| `RbdPool.cloneById()` | `rbdCloneById` | 19.2.0 |
+| `RbdImage.snapshotTrashInfo()` | `rbdSnapshotTrashInfo` | 19.2.0 |
+| `RbdPool.groupId()` | `rbdGroupId` | 20.2.0 |
+| `RbdPool.groupSnapshots()`, `groupSnapshot()` | `rbdGroupSnapshotInfo` | 20.2.0 |
+| `RbdPool.mirrorRemoteNamespace()`, `setMirrorRemoteNamespace()` | `rbdMirrorRemoteNamespace` | 20.2.0 |
+| `RbdImage.writeWithCrc32c()` | `rbdWriteCrc32c` | 20.2.2 |
+
+```ts
+import {capabilities} from "node-librados";
+
+if (capabilities.rbdGroupSnapshotInfo) {
+  const snapshot = await rbd.groupSnapshot("vms", "nightly");
+  for (const image of snapshot.images) {
+    await rbd.cloneById(image.name, image.snapshotId, `${image.name}-restored`, {cloneFormat: 2});
+  }
+}
+```
+
+The cluster has to support an operation as well, so an older cluster can still refuse it with a `CephError`.
 
 ## Errors
 

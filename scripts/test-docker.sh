@@ -5,6 +5,7 @@
 #
 #   npm run test:docker                        Ceph Squid
 #   CEPH_RELEASE=tentacle npm run test:docker  Ceph Tentacle
+#   CEPH_RELEASE=umbrella npm run test:docker  Ceph Umbrella
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

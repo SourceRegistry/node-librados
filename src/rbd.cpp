@@ -1,5 +1,8 @@
 #include "rbd.h"
 #include "events.h"
+#include "optional.h"
+
+#include <dlfcn.h>
 
 #include <cstring>
 #include <map>
@@ -23,6 +26,82 @@ std::vector<std::string> nul_strings(const char* data, size_t length) {
 }
 
 int ignore_progress(uint64_t, uint64_t, void*) { return 0; }
+
+struct GroupSnap {
+  struct Image { std::string name; int64_t pool_id; uint64_t snap_id; };
+  std::string id, name, image_snap_name;
+  bool complete{};
+  int namespace_type{};
+  std::vector<Image> images;
+};
+
+struct TrashSnap { int type{}; std::string name; };
+
+std::string text(const char* value) { return value ? value : ""; }
+
+GroupSnap group_snap(const GroupSnapInfo2& info) {
+  GroupSnap out{text(info.id), text(info.name), text(info.image_snap_name), info.state == RBD_GROUP_SNAP_STATE_COMPLETE, info.namespace_type, {}};
+  for (size_t i = 0; i < info.image_snaps_count; ++i)
+    out.images.push_back({text(info.image_snaps[i].image_name), info.image_snaps[i].pool_id, info.image_snaps[i].snap_id});
+  return out;
+}
+
+Napi::Value group_snap_object(Napi::Env env, const GroupSnap& snap) {
+  auto images = Napi::Array::New(env, snap.images.size());
+  for (size_t i = 0; i < snap.images.size(); ++i) {
+    auto image = Napi::Object::New(env);
+    image.Set("name", snap.images[i].name);
+    image.Set("poolId", Napi::BigInt::New(env, snap.images[i].pool_id));
+    image.Set("snapshotId", Napi::BigInt::New(env, snap.images[i].snap_id));
+    images.Set(i, image);
+  }
+  auto out = Napi::Object::New(env);
+  out.Set("id", snap.id);
+  out.Set("name", snap.name);
+  out.Set("imageSnapshotName", snap.image_snap_name);
+  out.Set("complete", snap.complete);
+  out.Set("namespaceType", snap.namespace_type);
+  out.Set("images", images);
+  return out;
+}
+
+// Calls a librbd function that fills a buffer with a string and reports the size it needs with ERANGE
+template <typename Fn>
+int read_string(std::string& out, Fn&& fn) {
+  size_t size = 256;
+  for (;;) {
+    std::vector<char> data(size);
+    size_t actual = size;
+    int rc = fn(data.data(), &actual);
+    if (rc >= 0) { out.assign(data.data(), strnlen(data.data(), size)); return 0; }
+    if (rc != -ERANGE) return rc;
+    size = actual > size ? actual : size * 2;
+  }
+}
+
+Napi::Value string_value(Napi::Env env, std::string& value) { return Napi::String::New(env, value); }
+
+template <typename Fn>
+void lookup(Fn& target, const char* symbol) { target = reinterpret_cast<Fn>(dlsym(RTLD_DEFAULT, symbol)); }
+}
+
+const OptionalRbd& optional_rbd() {
+  static const OptionalRbd functions = [] {
+    OptionalRbd f{};
+    lookup(f.rbd_clone4, "rbd_clone4");
+    lookup(f.rbd_snap_get_trash_namespace2, "rbd_snap_get_trash_namespace2");
+    lookup(f.rbd_snap_trash_namespace_cleanup, "rbd_snap_trash_namespace_cleanup");
+    lookup(f.rbd_group_get_id, "rbd_group_get_id");
+    lookup(f.rbd_group_snap_list2, "rbd_group_snap_list2");
+    lookup(f.rbd_group_snap_list2_cleanup, "rbd_group_snap_list2_cleanup");
+    lookup(f.rbd_group_snap_get_info, "rbd_group_snap_get_info");
+    lookup(f.rbd_group_snap_get_info_cleanup, "rbd_group_snap_get_info_cleanup");
+    lookup(f.rbd_mirror_remote_namespace_get, "rbd_mirror_remote_namespace_get");
+    lookup(f.rbd_mirror_remote_namespace_set, "rbd_mirror_remote_namespace_set");
+    lookup(f.rbd_aio_write_with_crc32c, "rbd_aio_write_with_crc32c");
+    return f;
+  }();
+  return functions;
 }
 
 void RbdPoolWrap::Init(Napi::Env env, Napi::Object exports) {
@@ -40,6 +119,12 @@ void RbdPoolWrap::Init(Napi::Env env, Napi::Object exports) {
       InstanceMethod("namespaceCreate", &RbdPoolWrap::NamespaceCreate),
       InstanceMethod("namespaceRemove", &RbdPoolWrap::NamespaceRemove),
       InstanceMethod("stats", &RbdPoolWrap::PoolStats),
+      InstanceMethod("cloneById", &RbdPoolWrap::CloneById),
+      InstanceMethod("groupId", &RbdPoolWrap::GroupId),
+      InstanceMethod("groupSnapshots", &RbdPoolWrap::GroupSnapshots),
+      InstanceMethod("groupSnapshot", &RbdPoolWrap::GroupSnapshot),
+      InstanceMethod("mirrorRemoteNamespaceGet", &RbdPoolWrap::MirrorRemoteNamespaceGet),
+      InstanceMethod("mirrorRemoteNamespaceSet", &RbdPoolWrap::MirrorRemoteNamespaceSet),
       InstanceMethod("advanced", &RbdPoolWrap::Advanced),
   });
   constructor = Napi::Persistent(function); constructor.SuppressDestruct(); exports.Set("NativeRbdPool", function);
@@ -88,6 +173,91 @@ Napi::Value RbdPoolWrap::PoolStats(const Napi::CallbackInfo& info) {
   using Stats = std::array<uint64_t, 8>; auto io = io_; auto busy = in_flight(io_); return async_value<Stats>(info.Env(), "rbd_pool_stats_get", pool_, [busy, io](Stats& out) { return io->use([&](rados_ioctx_t h) { rbd_pool_stats_t stats = nullptr; rbd_pool_stats_create(&stats); for (int i = 0; i < 8; ++i) rbd_pool_stats_option_add_uint64(stats, RBD_POOL_STAT_OPTION_IMAGES + i, &out[i]); int rc = rbd_pool_stats_get(h, stats); rbd_pool_stats_destroy(stats); return rc; }); }, [](Napi::Env env, Stats& s) { const char* names[] = {"images", "imageProvisionedBytes", "imageMaxProvisionedBytes", "imageSnapshots", "trashImages", "trashProvisionedBytes", "trashMaxProvisionedBytes", "trashSnapshots"}; auto out = Napi::Object::New(env); for (size_t i = 0; i < 8; ++i) out.Set(names[i], Napi::BigInt::New(env, s[i])); return out; });
 }
 
+Napi::Value RbdPoolWrap::CloneById(const Napi::CallbackInfo& info) {
+  auto parent = string_arg(info, 0, "parent"), child = string_arg(info, 2, "child");
+  uint64_t snap_id = uint64_arg(info[1], "snapshotId"), features = uint64_arg(info[3], "features"), order = uint64_arg(info[4], "order"), format = uint64_arg(info[5], "cloneFormat");
+  auto io = io_; auto busy = in_flight(io_);
+  return async_void(info.Env(), "rbd_clone4", child, [busy, io, parent, snap_id, child, features, order, format] {
+    const auto& rbd = optional_rbd();
+    if (!rbd.rbd_clone4) return -ENOSYS;
+    rbd_image_options_t opts{};
+    rbd_image_options_create(&opts);
+    int rc = 0;
+    if (features) rc = rbd_image_options_set_uint64(opts, RBD_IMAGE_OPTION_FEATURES, features);
+    if (rc >= 0 && order) rc = rbd_image_options_set_uint64(opts, RBD_IMAGE_OPTION_ORDER, order);
+    if (rc >= 0 && format) rc = rbd_image_options_set_uint64(opts, RBD_IMAGE_OPTION_CLONE_FORMAT, format);
+    std::shared_ptr<void> cleanup(opts, [](void* value) { rbd_image_options_destroy(value); });
+    if (rc < 0) return rc;
+    return io->use([&](rados_ioctx_t h) { return rbd.rbd_clone4(h, parent.c_str(), snap_id, h, child.c_str(), opts); });
+  });
+}
+
+Napi::Value RbdPoolWrap::GroupId(const Napi::CallbackInfo& info) {
+  auto group = string_arg(info, 0, "group"); auto io = io_; auto busy = in_flight(io_);
+  return async_value<std::string>(info.Env(), "rbd_group_get_id", group, [busy, io, group](std::string& out) {
+    const auto& rbd = optional_rbd();
+    if (!rbd.rbd_group_get_id) return -ENOSYS;
+    return io->use([&](rados_ioctx_t h) { return read_string(out, [&](char* data, size_t* size) { return rbd.rbd_group_get_id(h, group.c_str(), data, size); }); });
+  }, string_value);
+}
+
+Napi::Value RbdPoolWrap::GroupSnapshots(const Napi::CallbackInfo& info) {
+  auto group = string_arg(info, 0, "group"); auto io = io_; auto busy = in_flight(io_);
+  return async_value<std::vector<GroupSnap>>(info.Env(), "rbd_group_snap_list2", group, [busy, io, group](std::vector<GroupSnap>& out) {
+    const auto& rbd = optional_rbd();
+    if (!rbd.rbd_group_snap_list2 || !rbd.rbd_group_snap_list2_cleanup) return -ENOSYS;
+    return io->use([&](rados_ioctx_t h) {
+      std::vector<GroupSnapInfo2> snaps;
+      size_t count = 0;
+      int rc;
+      // a snapshot can be added between two calls
+      while ((rc = rbd.rbd_group_snap_list2(h, group.c_str(), snaps.data(), &count)) == -ERANGE) snaps.resize(count);
+      if (rc < 0) return rc;
+      std::shared_ptr<void> cleanup(snaps.data(), [&](void*) { rbd.rbd_group_snap_list2_cleanup(snaps.data(), count); });
+      for (size_t i = 0; i < count; ++i) out.push_back(group_snap(snaps[i]));
+      return 0;
+    });
+  }, [](Napi::Env env, std::vector<GroupSnap>& snaps) {
+    auto out = Napi::Array::New(env, snaps.size());
+    for (size_t i = 0; i < snaps.size(); ++i) out.Set(i, group_snap_object(env, snaps[i]));
+    return out;
+  });
+}
+
+Napi::Value RbdPoolWrap::GroupSnapshot(const Napi::CallbackInfo& info) {
+  auto group = string_arg(info, 0, "group"), snap = string_arg(info, 1, "snapshot"); auto io = io_; auto busy = in_flight(io_);
+  return async_value<GroupSnap>(info.Env(), "rbd_group_snap_get_info", group + "@" + snap, [busy, io, group, snap](GroupSnap& out) {
+    const auto& rbd = optional_rbd();
+    if (!rbd.rbd_group_snap_get_info || !rbd.rbd_group_snap_get_info_cleanup) return -ENOSYS;
+    return io->use([&](rados_ioctx_t h) {
+      GroupSnapInfo2 value{};
+      int rc = rbd.rbd_group_snap_get_info(h, group.c_str(), snap.c_str(), &value);
+      if (rc < 0) return rc;
+      std::shared_ptr<void> cleanup(&value, [&](void*) { rbd.rbd_group_snap_get_info_cleanup(&value); });
+      out = group_snap(value);
+      return 0;
+    });
+  }, group_snap_object);
+}
+
+Napi::Value RbdPoolWrap::MirrorRemoteNamespaceGet(const Napi::CallbackInfo& info) {
+  auto io = io_; auto busy = in_flight(io_);
+  return async_value<std::string>(info.Env(), "rbd_mirror_remote_namespace_get", pool_, [busy, io](std::string& out) {
+    const auto& rbd = optional_rbd();
+    if (!rbd.rbd_mirror_remote_namespace_get) return -ENOSYS;
+    return io->use([&](rados_ioctx_t h) { return read_string(out, [&](char* data, size_t* size) { return rbd.rbd_mirror_remote_namespace_get(h, data, size); }); });
+  }, string_value);
+}
+
+Napi::Value RbdPoolWrap::MirrorRemoteNamespaceSet(const Napi::CallbackInfo& info) {
+  auto name = string_arg(info, 0, "namespace"); auto io = io_; auto busy = in_flight(io_);
+  return async_void(info.Env(), "rbd_mirror_remote_namespace_set", pool_, [busy, io, name] {
+    const auto& rbd = optional_rbd();
+    if (!rbd.rbd_mirror_remote_namespace_set) return -ENOSYS;
+    return io->use([&](rados_ioctx_t h) { return rbd.rbd_mirror_remote_namespace_set(h, name.c_str()); });
+  });
+}
+
 Napi::Value RbdPoolWrap::Advanced(const Napi::CallbackInfo& info) {
   auto operation = string_arg(info, 0, "operation");
   if (!info[1].IsArray() || !info[2].IsArray()) throw Napi::TypeError::New(info.Env(), "strings and values must be arrays");
@@ -127,6 +297,7 @@ void RbdImageWrap::Init(Napi::Env env, Napi::Object exports) {
       InstanceMethod("metadataGet", &RbdImageWrap::MetadataGet), InstanceMethod("metadataSet", &RbdImageWrap::MetadataSet), InstanceMethod("metadataRemove", &RbdImageWrap::MetadataRemove), InstanceMethod("metadataList", &RbdImageWrap::MetadataList),
       InstanceMethod("lockAcquire", &RbdImageWrap::LockAcquire), InstanceMethod("lockRelease", &RbdImageWrap::LockRelease), InstanceMethod("lockBreak", &RbdImageWrap::LockBreak), InstanceMethod("lockOwner", &RbdImageWrap::LockOwner),
       InstanceMethod("watchUpdates", &RbdImageWrap::WatchUpdates),
+      InstanceMethod("snapTrashInfo", &RbdImageWrap::SnapTrashInfo), InstanceMethod("writeWithCrc32c", &RbdImageWrap::WriteWithCrc32c),
       InstanceMethod("advanced", &RbdImageWrap::Advanced),
   }); constructor = Napi::Persistent(function); constructor.SuppressDestruct(); exports.Set("NativeRbdImage", function);
 }
@@ -165,6 +336,49 @@ Napi::Value RbdImageWrap::LockRelease(const Napi::CallbackInfo& info) { auto ima
 Napi::Value RbdImageWrap::LockBreak(const Napi::CallbackInfo& info) { auto mode = static_cast<rbd_lock_mode_t>(int64_arg(info[0], "mode")); auto owner = string_arg(info, 1, "owner"); auto image = image_; return async_void(info.Env(), "rbd_lock_break", name_, [image, mode, owner] { return image->use([&](rbd_image_t h) { return rbd_lock_break(h, mode, owner.c_str()); }); }); }
 Napi::Value RbdImageWrap::LockOwner(const Napi::CallbackInfo& info) { auto image = image_; return async_value<bool>(info.Env(), "rbd_is_exclusive_lock_owner", name_, [image](bool& out) { int value = 0; int rc = image->use([&](rbd_image_t h) { return rbd_is_exclusive_lock_owner(h, &value); }); out = value != 0; return rc; }, [](Napi::Env env, bool& out) { return Napi::Boolean::New(env, out); }); }
 Napi::Value RbdImageWrap::WatchUpdates(const Napi::CallbackInfo& info) { uint32_t queue = static_cast<uint32_t>(uint64_arg(info[0], "queueSize")); if (info.Length() < 2 || !info[1].IsFunction()) throw Napi::TypeError::New(info.Env(), "callback must be a function"); return ImageUpdateWatchWrap::Create(info.Env(), image_, queue, info[1].As<Napi::Function>()); }
+Napi::Value RbdImageWrap::SnapTrashInfo(const Napi::CallbackInfo& info) {
+  uint64_t snap_id = uint64_arg(info[0], "snapshotId"); auto image = image_;
+  return async_value<TrashSnap>(info.Env(), "rbd_snap_get_trash_namespace2", name_, [image, snap_id](TrashSnap& out) {
+    const auto& rbd = optional_rbd();
+    if (!rbd.rbd_snap_get_trash_namespace2 || !rbd.rbd_snap_trash_namespace_cleanup) return -ENOSYS;
+    return image->use([&](rbd_image_t h) {
+      SnapTrashNamespace value{};
+      int rc = rbd.rbd_snap_get_trash_namespace2(h, snap_id, &value, sizeof(value));
+      if (rc < 0) return rc;
+      out = {value.original_namespace_type, text(value.original_name)};
+      rbd.rbd_snap_trash_namespace_cleanup(&value, sizeof(value));
+      return 0;
+    });
+  }, [](Napi::Env env, TrashSnap& value) {
+    auto out = Napi::Object::New(env);
+    out.Set("originalType", value.type);
+    out.Set("originalName", value.name);
+    return out;
+  });
+}
+
+Napi::Value RbdImageWrap::WriteWithCrc32c(const Napi::CallbackInfo& info) {
+  uint64_t offset = uint64_arg(info[0], "offset"); BufferView data(info, 1, "data");
+  uint64_t crc = uint64_arg(info[2], "crc32c"); if (crc > UINT32_MAX) throw Napi::RangeError::New(info.Env(), "crc32c is outside uint32 range");
+  int flags = static_cast<int>(int64_arg(info[3], "flags")); auto image = image_;
+  return async_void(info.Env(), "rbd_aio_write_with_crc32c", name_, [image, offset, data, crc, flags] {
+    const auto& rbd = optional_rbd();
+    if (!rbd.rbd_aio_write_with_crc32c) return -ENOSYS;
+    return image->use([&](rbd_image_t h) {
+      rbd_completion_t completion{};
+      int rc = rbd_aio_create_completion(nullptr, nullptr, &completion);
+      if (rc < 0) return rc;
+      rc = rbd.rbd_aio_write_with_crc32c(h, offset, data.size(), data.data(), static_cast<uint32_t>(crc), completion, flags);
+      if (rc >= 0) {
+        rbd_aio_wait_for_complete(completion);
+        rc = static_cast<int>(rbd_aio_get_return_value(completion));
+      }
+      rbd_aio_release(completion);
+      return rc;
+    });
+  });
+}
+
 Napi::Value RbdImageWrap::Advanced(const Napi::CallbackInfo& info) {
   auto operation = string_arg(info, 0, "operation");
   if (!info[1].IsArray() || !info[2].IsArray()) throw Napi::TypeError::New(info.Env(), "strings and values must be arrays");

@@ -26,6 +26,11 @@
     "rbd_mirror_mode_get", "rbd_mirror_mode_set", "rbd_group_create", "rbd_group_remove", "rbd_group_rename", "rbd_group_image_add", "rbd_group_image_remove",
     "rbd_group_snap_create", "rbd_group_snap_remove", "rbd_group_snap_rollback", "rbd_mirror_image_enable2", "rbd_mirror_image_disable",
     "rbd_mirror_image_promote", "rbd_mirror_image_demote", "rbd_mirror_image_resync", "rbd_mirror_image_create_snapshot", "rbd_sparsify",
-    "rbd_rebuild_object_map", "rbd_update_features", "rbd_encryption_format", "rbd_encryption_load"
+    "rbd_rebuild_object_map", "rbd_update_features", "rbd_encryption_format", "rbd_encryption_load",
+    "rbd_image_options_set_uint64", "rbd_clone4", "rbd_snap_get_trash_namespace2",
+    "rbd_snap_trash_namespace_cleanup", "rbd_group_get_id", "rbd_group_snap_list2",
+    "rbd_group_snap_list2_cleanup", "rbd_group_snap_get_info", "rbd_group_snap_get_info_cleanup",
+    "rbd_mirror_remote_namespace_get", "rbd_mirror_remote_namespace_set", "rbd_aio_write_with_crc32c",
+    "rbd_aio_create_completion", "rbd_aio_wait_for_complete", "rbd_aio_get_return_value", "rbd_aio_release"
   ]
 }
