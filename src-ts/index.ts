@@ -1,7 +1,7 @@
 import {CephConfirmationError, CephNotSupportedError} from "./errors";
 import {EventEmitter} from "node:events";
 import {native, type NativeCluster, type NativeImageUpdateWatch, type NativeIoContext, type NativeMonitorLog, type NativeObjectWatch, type NativeRbdImage, type NativeRbdPool} from "./native";
-import type {Capabilities, ClusterOptions, CommandResult, CommandTarget, Confirmation, ForceConfirmation, GroupSnapshotInfo, ImageSpec, ImageStat, MonitorLogEntry, ObjectEntry, ObjectNotification, ObjectStat, OmapPage, RbdPoolStats, SnapshotInfo, SnapshotTrashInfo, WriteStep, XattrComparison} from "./types";
+import type {Capabilities, ClusterOptions, CommandResult, CommandTarget, Confirmation, ForceConfirmation, GroupSnapshotInfo, ImageSpec, ImageStat, MonitorLogEntry, ObjectEntry, ObjectNotification, ObjectStat, OmapPage, RbdPoolStats, SnapshotInfo, SnapshotTrashInfo, TrashedImage, WriteStep, XattrComparison} from "./types";
 
 export * from "./errors";
 export * from "./types";
@@ -259,6 +259,11 @@ export class RbdPool {
   async cloneById(parent: string, snapshotId: bigint, child: string, options: {features?: bigint; order?: number; cloneFormat?: 1 | 2} = {}): Promise<void> { requireCapability("rbdCloneById", "RbdPool.cloneById()"); await this.nativeHandle.cloneById(parent, snapshotId, child, options.features ?? 0n, options.order ?? 0, options.cloneFormat ?? 0); }
   /** @since Ceph 12.2.0 (Luminous): `rbd_trash_move` */
   moveToTrash(name: string, delaySeconds = 0n) { return this.nativeHandle.trashMove(name, delaySeconds); }
+  /**
+   * Lists the images in the trash, with the ids that restoreFromTrash() and removeFromTrash() need
+   * @since Ceph 12.2.0 (Luminous): `rbd_trash_list`
+   */
+  trash(): Promise<TrashedImage[]> { return this.nativeHandle.trashList(); }
   /** @since Ceph 12.2.0 (Luminous): `rbd_trash_restore` */
   restoreFromTrash(id: string, name: string) { return this.nativeHandle.trashRestore(id, name); }
   /** @since Ceph 12.2.0 (Luminous): `rbd_trash_remove` */
@@ -293,6 +298,11 @@ export class RbdPool {
   async commitMigration(name: string, confirmation: Confirmation): Promise<void> { requireConfirmation("RbdPool.commitMigration", name, confirmation); await this.nativeHandle.advanced("migrationCommit", [name], []); }
   /** @since Ceph 14.2.0 (Nautilus): `rbd_migration_abort` */
   async abortMigration(name: string, confirmation: Confirmation): Promise<void> { requireConfirmation("RbdPool.abortMigration", name, confirmation); await this.nativeHandle.advanced("migrationAbort", [name], []); }
+  /**
+   * Lists the names of the groups
+   * @since Ceph 13.2.0 (Mimic): `rbd_group_list`
+   */
+  groups(): Promise<string[]> { return this.nativeHandle.groupList(); }
   /** @since Ceph 13.2.0 (Mimic): `rbd_group_create` */
   async createGroup(name: string): Promise<void> { await this.nativeHandle.advanced("groupCreate", [name], []); }
   /** @since Ceph 13.2.0 (Mimic): `rbd_group_remove` */

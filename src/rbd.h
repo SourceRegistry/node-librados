@@ -23,6 +23,8 @@ class RbdPoolWrap : public Napi::ObjectWrap<RbdPoolWrap> {
   Napi::Value TrashMove(const Napi::CallbackInfo& info);
   Napi::Value TrashRestore(const Napi::CallbackInfo& info);
   Napi::Value TrashRemove(const Napi::CallbackInfo& info);
+  Napi::Value TrashList(const Napi::CallbackInfo& info);
+  Napi::Value GroupList(const Napi::CallbackInfo& info);
   Napi::Value NamespaceList(const Napi::CallbackInfo& info);
   Napi::Value NamespaceCreate(const Napi::CallbackInfo& info);
   Napi::Value NamespaceRemove(const Napi::CallbackInfo& info);

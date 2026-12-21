@@ -1,4 +1,4 @@
-import type {Capabilities, ClusterStats, CommandResult, GroupSnapshotInfo, ImageSpec, ImageStat, ObjectEntry, ObjectStat, OmapPage, RbdPoolStats, SnapshotInfo, SnapshotTrashInfo, Versions, WriteStep} from "./types";
+import type {Capabilities, ClusterStats, CommandResult, GroupSnapshotInfo, ImageSpec, ImageStat, ObjectEntry, ObjectStat, OmapPage, RbdPoolStats, SnapshotInfo, SnapshotTrashInfo, TrashedImage, Versions, WriteStep} from "./types";
 
 export interface NativeCluster {
   closed: boolean; readonly instanceId: bigint;
@@ -30,10 +30,10 @@ export interface NativeIoContext {
 export interface NativeRbdPool {
   list(): Promise<ImageSpec[]>; create(name: string, size: bigint, features: bigint, order: number): Promise<number>; remove(name: string): Promise<void>; rename(from: string, to: string): Promise<void>;
   open(name: string, snapshot: string | null, readOnly: boolean): Promise<NativeRbdImage>; clone(parent: string, snapshot: string, child: string, features: bigint, order: number): Promise<number>;
-  trashMove(name: string, delay: bigint): Promise<void>; trashRestore(id: string, name: string): Promise<void>; trashRemove(id: string, force: boolean): Promise<void>;
+  trashMove(name: string, delay: bigint): Promise<void>; trashRestore(id: string, name: string): Promise<void>; trashRemove(id: string, force: boolean): Promise<void>; trashList(): Promise<TrashedImage[]>;
   namespaceList(): Promise<string[]>; namespaceCreate(name: string): Promise<void>; namespaceRemove(name: string): Promise<void>; stats(): Promise<RbdPoolStats>;
   cloneById(parent: string, snapshotId: bigint, child: string, features: bigint, order: number, cloneFormat: number): Promise<void>;
-  groupId(group: string): Promise<string>; groupSnapshots(group: string): Promise<GroupSnapshotInfo[]>; groupSnapshot(group: string, snapshot: string): Promise<GroupSnapshotInfo>;
+  groupList(): Promise<string[]>; groupId(group: string): Promise<string>; groupSnapshots(group: string): Promise<GroupSnapshotInfo[]>; groupSnapshot(group: string, snapshot: string): Promise<GroupSnapshotInfo>;
   mirrorRemoteNamespaceGet(): Promise<string>; mirrorRemoteNamespaceSet(namespace: string): Promise<void>;
   advanced(operation: string, strings: string[], values: bigint[]): Promise<bigint>;
 }

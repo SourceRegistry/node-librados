@@ -102,6 +102,16 @@ export interface CommandResult {
 export interface ImageSpec { id: string; name: string }
 export interface ImageStat { size: bigint; objectSize: bigint; objects: bigint; order: number }
 export interface SnapshotInfo { id: bigint; size: bigint; name: string }
+export interface TrashedImage {
+  /** What restoreFromTrash() and removeFromTrash() need */
+  id: string;
+  /** Name of the image before it was moved to the trash */
+  name: string;
+  source: RbdTrashSource;
+  deletedAt: Date;
+  /** Until then the image can only be removed with `force` */
+  deferredUntil: Date;
+}
 export interface SnapshotTrashInfo { originalType: RbdSnapshotNamespaceType; originalName: string }
 export interface GroupSnapshotInfo {
   id: string;
@@ -149,6 +159,17 @@ export enum RbdMirrorMode {
   Pool = 2,
   /** Initialized but not enabled, in the default namespace only. @since Ceph 20.2.0 (Tentacle) */
   InitOnly = 3,
+}
+/** What moved an image to the trash */
+export enum RbdTrashSource {
+  User = 0,
+  Mirroring = 1,
+  /** @since Ceph 14.2.0 (Nautilus) */
+  Migration = 2,
+  /** @since Ceph 14.2.0 (Nautilus) */
+  Removing = 3,
+  /** @since Ceph 15.2.0 (Octopus) */
+  UserParent = 4,
 }
 export enum RbdSnapshotNamespaceType { User = 0, Group = 1, Trash = 2, Mirror = 3 }
 export enum RbdGroupSnapshotNamespaceType { User = 0 }
